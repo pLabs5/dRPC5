@@ -326,8 +326,9 @@ int httpd_run(void) {
     int tries;
     for(tries = 0; tries < 15; tries++) {
       if(bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) == 0) break;
-      dlogf("drpc5: bind failed: %d (try %d)\n", errno, tries + 1);
-      if(errno != EADDRINUSE) { close(lfd); return -1; }
+      int err = errno; /* dlogf() may change errno */
+      dlogf("drpc5: bind failed: %d (try %d)\n", err, tries + 1);
+      if(err != EADDRINUSE) { close(lfd); return -1; }
       if(tries == 0) kill_stale();
       sleep(1);
     }
