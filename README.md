@@ -108,6 +108,10 @@ files:
 | `dRPC5.elf` | the payload. Tile package, web UI and CA bundle are all inside it |
 | `dRPC5.elf.sha256` | checksum, in `sha256sum` output format |
 
+Firmware 14.23 needs a release newer than v0.5.1. Older ones were built with a
+Payload SDK that does not know 14.23, and exit before `main()` without a
+notification or log. Until there is one, [build it yourself](#building).
+
 Verify, then [deploy](#deploying):
 
 ```sh
@@ -130,7 +134,9 @@ updates the code but leaves the old icon. Force a reinstall with an elf that del
 
 Requires the [Payload SDK](https://github.com/ps5-payload-dev/sdk) and a host C
 compiler. Everything else, including the tile-packaging dependency, is in the
-repository:
+repository. For firmware 14.23 the Payload SDK must include commit
+[`6dfb63e`](https://github.com/ps5-payload-dev/sdk/commit/6dfb63e80473652badecb1bbe56897a884fd0733),
+which is newer than SDK release v0.50:
   ```sh
   payldSDK=$(mktemp -d)
   payloadSDK=$(mktemp -d)
