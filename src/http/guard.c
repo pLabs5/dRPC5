@@ -2,10 +2,12 @@
 
 #include "http/http.h"
 
+#include <arpa/inet.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
 
 #include "core/util.h"
 
@@ -21,9 +23,7 @@ int lan_allowed(const char *method, const char *path) {
 }
 
 /* True when `origin` is an origin this server itself could have served, i.e.
-   loopback over http/https. The LAN address is deliberately not accepted: it is
-   reachable from other machines, and a page on those machines must not be able
-   to drive the console through the browser. */
+   loopback over http/https. The LAN address is handled by same_ip_origin(). */
 static int own_origin(const char *origin) {
   static const char *const hosts[] = {"127.0.0.1", "localhost", NULL};
   size_t i;
@@ -40,6 +40,39 @@ static int own_origin(const char *origin) {
       return 1;
   }
   return 0;
+}
+
+/* Copy a header value up to the first whitespace. Returns 0 if it is empty or
+   does not fit, so a truncated value is never compared. */
+static int header_token(const char *v, char *out, size_t cap) {
+  size_t i = 0;
+
+  if(!v) return 0;
+  while(*v == ' ' || *v == '\t') v++;
+  while(v[i] && !isspace((unsigned char)v[i])) {
+    if(i + 1 >= cap) return 0;
+    out[i] = v[i];
+    i++;
+  }
+  out[i] = 0;
+  return i > 0;
+}
+
+/* True when `origin` is exactly the address this request was sent to, i.e. the
+   page came from this server. That is how pc.html, opened over the LAN address,
+   posts a token. Only a literal IPv4 address counts: with a host name, Origin
+   and Host also match after DNS rebinding, and the page would not be ours. */
+static int same_ip_origin(const char *origin, char *hdrs) {
+  char host[64];
+  char ip[64];
+  struct in_addr addr;
+
+  if(strncasecmp(origin, "http://", 7) != 0) return 0;
+  if(!header_token(find_header(hdrs, "Host"), host, sizeof(host))) return 0;
+  if(strcmp(origin + 7, host) != 0) return 0;
+  snprintf(ip, sizeof(ip), "%s", host);
+  ip[strcspn(ip, ":")] = 0;
+  return inet_pton(AF_INET, ip, &addr) == 1;
 }
 
 /* Reject requests a browser could have induced from another site. The config
@@ -63,16 +96,9 @@ int cross_site(char *hdrs) {
      to block. */
   v = find_header(hdrs, "Origin");
   if(v) {
-    char origin[128];
-    size_t i = 0;
-    while(*v == ' ' || *v == '\t') v++;
-    while(v[i] && !isspace((unsigned char)v[i]) && v[i] != '\r' &&
-          v[i] != '\n' && i + 1 < sizeof(origin)) {
-      origin[i] = v[i];
-      i++;
-    }
-    origin[i] = 0;
-    if(!own_origin(origin)) {
+    char origin[128] = "";
+    if(!header_token(v, origin, sizeof(origin)) ||
+       (!own_origin(origin) && !same_ip_origin(origin, hdrs))) {
       dlogf("drpc5: rejected cross-origin request from %s", origin);
       return 1;
     }
